@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Last Ferry · Teruns</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:18px;max-width:1060px;background:#0b1c2c;color:#fff0ce;font:16px system-ui,sans-serif;color-scheme:dark}
+header,section,nav,footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 12px}header,footer{justify-content:space-between}
+h1{font:italic 36px Georgia,serif;margin:0}small{letter-spacing:.17em;font-size:11px;font-weight:bold;color:#edc57f}
+canvas{display:block;width:100%;border-radius:8px;margin-bottom:12px}button,input,a{font:600 15px system-ui;border-radius:8px;padding:9px 14px;border:1px solid #64808b;background:#133447;color:#fff5dd;min-height:44px}
+button,a{cursor:pointer}input[type=text]{background:#071721;font-size:16px;min-width:60px;width:100%}input[type=range]{flex:1;min-width:65px;accent-color:#ffd38a;cursor:ew-resize;padding:0}
+label{flex:1;min-width:85px}label span{font-size:13px;display:block;padding-bottom:5px;color:#d1dedf}
+nav{align-items:end}#play,#save,button[aria-pressed=true]{background:#ffd495;color:#221829;border-color:#ffd495}#play{width:90px}
+button:hover,a:hover{border-color:#fff9db}output{font:14px system-ui;font-variant-numeric:tabular-nums}
+p{margin:0;line-height:1.5;color:#c6d6d8;font-size:14px;max-width:64ch}footer{border-top:1px solid #345265;padding-top:14px}a{text-decoration:none}
+@media(max-width:660px){body{padding:12px}h1{font-size:28px}section,nav,footer{gap:7px}small{font-size:9px}nav{display:grid;grid-template-columns:1fr 1fr}button{padding:8px 6px;font-size:14px}#play{width:71px}output{font-size:12px}}
+</style>
+<header><h1>Last Ferry</h1><small>Teruns · İstanbul</small></header>
+<canvas id="stage" width="1280" height="720" role="img" aria-label="A tea house above the Bosphorus. The last ferry passes as the lamps come on."></canvas>
+<section><button id="play">Pause</button><input type="range" aria-label="Time of evening" id="time" max="12" min="0" step=".01" value="0"><output id="read">0.0 / 12 s</output></section>
+<nav><label><span>Top line</span><input type="text" id="top" lang="tr" maxlength="16" value="Kıyı" autocomplete="off"></label><label><span>Bottom line</span><input type="text" id="sub" lang="tr" maxlength="20" value="Çay Evi" autocomplete="off"></label>
+<button id="case" aria-pressed="false">Turkish caps</button><button id="reset">Reset sign</button></nav>
+<section><button id="first">Sunset</button><button id="last">Night</button><button id="save">Save PNG</button></section>
+<footer><p>Try “Işık” and “Köşkü”. Switch to Turkish caps and check the dotted İ and dotless I. Save a frame at each end to compare the sign after dark.</p><a href="https://teruns.com/before-after-studio?utm_source=github&amp;utm_medium=last_ferry&amp;utm_campaign=before-after-studio">Compare stills ↗</a></footer>
+<script>
+const $=id=>document.getElementById(id),canvas=$('stage'),{PI,sin,cos,pow}=Math
+let c=canvas.getContext('2d'),seed=1,upper=false
+function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
+function start(x=0,y=0,s=1,theta=0){c.save();c.translate(x,y);c.rotate(theta);c.scale(s,s)}
+function end(){c.restore()}
+function box(x,y,w,h,f){c.fillStyle=f;c.fillRect(x,y,w,h)}
+function paint(p,f,l,w=1){if(f){c.fillStyle=f;c.fill(p)}if(l){c.lineWidth=w;c.strokeStyle=l;c.stroke(p)}}
+function shape(d,...args){paint(new Path2D(d),...args)}
+function oval(x,y,a,b,...args){let p=new Path2D;p.ellipse(x,y,a,b,0,0,PI*2);paint(p,...args)}
+function dot(x,y,r,...args){oval(x,y,r,r,...args)}
+function grad(y,h,...cl){let g=c.createLinearGradient(0,y,0,y+h);cl.forEach((v,i)=>g.addColorStop(i/(cl.length-1),v));return g}
+function glow(x,y,r,f){let g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,f);g.addColorStop(1,f.slice(0,7)+'00');box(x-r,y-r,r*2,r*2,g)}
+function fade(t,a,b){let k=Math.max(0,Math.min(1,(t-a)/(b-a)));return k*k*(3-2*k)}
+function layer(fn){let old=c,o=document.createElement('canvas');o.width=1280;o.height=720;c=o.getContext('2d');c.lineCap=c.lineJoin='round';seed=9951;fn();c=old;return o}
+function tower(x,y,s,night){
+ start(x,y,s)
+ const sh=night?'#121830':'#5d3540',br=night?'#57344d':'#c3764e',lit=night?'#ffcf73':'#ffd180'
+ box(-19,-98,38,120,sh);box(-17,-96,11,111,br)
+ for(let k=-14;k<18;k+=9)for(let j=-84;j<-7;j+=22)box(k,j,3,8,k===4||j===-62?lit:'#311e35')
+ box(-25,-119,50,25,br)
+ for(let k=-22;k<23;k+=8)box(k,-115,5,15,lit)
+ box(-26,-99,52,4,sh);box(-27,-119,54,3,sh)
+ shape('M-25 -119L0 -169 25 -119Z',sh);shape('M-25 -119L0 -169 -12 -119Z',br)
+ box(-1,-180,2,13,sh);dot(0,-180,2,lit)
+ end()
+}
+function city(n,onlySky=false,onlyCity=false){
+ box(0,0,1280,431,n?grad(0,430,'#061331','#193266','#735586','#d78d81'):grad(0,430,'#a25d7e','#fb9467','#ffd896','#fff4b5'))
+ if(n){for(let i=0;i<176;i++)dot(1280*rand(),rand()*269,.4+rand(),i%2?'#fbefcf':'#98bcd5')
+ glow(947,112,140,'#d3edff60');dot(947,112,38,'#fff9d6')
+ for(let i=0;i<23;i++){let a=rand()*PI*2,r=rand()*30;dot(947+cos(a)*r,112+sin(a)*r,1+rand()*5,'#daba8729')}}
+ seed=1957
+ for(let i=0;i<65;i++){
+ let x=rand()*1260,y=50+rand()*250,w=20+rand()*185
+ shape('M'+x+' '+y+'q'+w*.34+' -12 '+w+' -3l-39 6Z',n?'#ef97a82a':'#ffe2ae4b')
+ }
+ if(onlySky)return;if(onlyCity)c.clearRect(0,0,1280,720)
+ for(let i=0;i<6;i++){let yy=285+20*i
+ shape('M0 410V'+yy+'Q320 '+(yy-200)+' 649 '+yy+'T1280 '+(yy-15)+'V412Z',n?'#1c254840':'#ab515026')}
+ const dark=n?'#101931':'#623843',terra=n?'#362943':'#b75f48',white=n?'#45425f':'#ffd69c',win=n?'#ffd77a':'#573040'
+ // Staggered slopes and waterfront houses.
+ for(let k=0;k<4;k++){
+ let x=-10
+ while(x<1290){
+ let w=10+rand()*32,y=289+38*k+32*sin(x/90+1.7)+10*cos(x/42)-rand()*29
+ if(k===3)y=402-rand()*30
+ let h=410-y
+ box(x,y,w,h,[white,dark,terra,n?'#191f3c':'#e79968'][Math.floor(rand()*4)])
+ box(x+w*.73,y,w*.28,h,n?'#100f2d8f':'#41182b55')
+ shape('M'+(x-2)+' '+y+'l'+(w*.48)+' -7 '+(w*.52+3)+' 7Z',dark)
+ if(rand()<.38)box(x+w*.77,y-12,4,11,dark)
+ for(let a=x+3;a<=x+w-4;a+=7)for(let b=y+4;b<404;b+=9)box(a,b,3,5,rand()>.49?win:dark)
+ x+=w
+ }
+ if(!k){
+ start(648,316,1.17)
+ for(let [x,s] of [[-88,.81],[-58,1.08],[59,1.04],[83,.73]]){
+ start(x,0,s)
+ shape('M-5 0L-3 -114 0 -141 3 -114 5 0Z',dark)
+ for(let z of [-79,-97,-111]){box(-6,z,12,3,dark);box(-5,z,10,1,'#ffedac')}
+ end()}
+ box(-56,-33,112,68,dark)
+ for(let j of [-37,37,0]){
+ let y=j===0?-48:-30,r=j===0?36:24
+ dot(j,y,r,dark);box(j-r,y,r*2,36,dark)
+ box(j-1,y-r-12,2,14,dark);dot(j,y-r-12,2,'#ffca68')
+ for(let i=j-r+4;i<j+r;i+=6)box(i,y+4,2,7,n?'#ffcd75':'#e99b61')
+ }
+ end();tower(1127,284,1.03,n)
+ }
+ }
+ box(0,403,1280,11,dark)
+ for(let i=0;i<130;i++){
+ let x=rand()*1280
+ dot(x,401,2+rand(),n?'#ffed96':'#fff3bd')
+ if(n)glow(x,400,19,'#ff922f96')
+ }
+ box(0,414,1280,306,n?grad(414,258,'#484065','#163762','#08233a'):grad(414,224,'#f3a06b','#527a8b','#183852'))
+}
+const sky=layer(()=>city(false,true)),front=layer(()=>city(false,false,true)),night=layer(()=>city(true))
+const texture=layer(()=>{let im=c.createImageData(1280,720);for(let j=0;j<im.data.length;j+=4){const k=rand()>.5?255:0;im.data[j]=im.data[j+1]=im.data[j+2]=k;im.data[j+3]=rand()*17}c.putImageData(im,0,0)})
+function ferry(t,n){
+ let x=1116-37*t,y=458+sin(2.8*t)*3,s=.78+.035*t
+ start(x,y,s,.008*sin(t*2))
+ const navy='#162138',ivory=n?'#d7b897':'#fff2ce',gold='#e79948'
+ for(let i=0;i<88;i++){let u=(i*39)%397;box(82+u,25+u*.065+sin(i+t*3)*4,14+i%33,1.8,i%4?'#fdf0d291':'#ead39850')}
+ for(let j=0;j<12;j++)box(-157+sin(j+t*5)*12,27+j*3,310-j*14,2,j%2?'#fbbe643b':'#1c163d66')
+ for(let i=0;i<11;i++){let u=((i*14+44*t)%154);dot(14+u,-115-u*.27+sin(5*i+t)*3,4+u*.11,'#302b431e')}
+ box(-3,-114,20,66,navy);box(-3,-100,20,18,'#bb392b');box(-5,-114,24,3,navy)
+ for(let x of [-101,102]){
+ box(x,-122,2,100,navy);box(x-10,-101,23,2,navy)
+ shape('M'+x+' -111L-15 -40M'+x+' -111L'+(x*1.37)+' -23',null,navy,1)
+ dot(x,-123,3,'#ffffd4');glow(x,-123,11,'#ffcc657a')}
+ box(-111,-55,217,44,ivory);box(-127,-27,255,28,ivory)
+ box(-80,-78,57,24,ivory);box(-85,-81,68,5,navy)
+ for(let j=0;j<3;j++){
+ let len=[6,23,26][j],x=[-77,-107,-120][j],y=[-73,-49,-21][j]
+ for(let k=0;k<len;k++){box(x+k*9.5,y,6,12,navy)
+ box(x+k*9.5+1,y+1,4,9,n||k%4===0?'#ffd070':'#337084')}
+ box(x-10,y+13,len*9.5+16,3,navy)}
+ shape('M-170 -17Q-92 3 150 -7L131 20 109 27 -132 27Z',navy)
+ shape('M-150 16Q-77 24 135 17L116 27H-135Z','#b94e37')
+ shape('M-170 -19Q-72 1 150 -9',null,ivory,3)
+ for(let j of [-114,-56,42,106]){dot(j,-4,7,'#da4626');dot(j,-4,4,ivory);dot(j,-4,2,navy)}
+ for(let i=0;i<5;i++){dot(-92+i*47,9,2,gold);if(n)glow(-92+i*47,0,31,'#ffba4b5a')}
+ for(let j=0;j<43;j++){let u=(j*29+t*73)%180;oval(-147+u,22+sin(u*.2+t)*4,5+j%7,j%3+1,'#fffadaaa')}
+ end()
+}
+function sign(t,n){
+ start(244,232,1,.009*sin(2*t))
+ const k=fade(t,5.06,5.84),rim='#d99a49'
+ const frame='M-203 -108H-75Q0 -162 75 -108H203Q203 -85 223 -81V81Q203 85 203 108H66Q0 148 -66 108H-203Q-203 84 -223 81V-81Q-203 -85 -203 -108Z'
+ shape(frame,'#102737','#301e2a',14);shape(frame,grad(-120,245,'#0f5960','#073a43','#092436'),rim,5)
+ start(0,0,.95);shape(frame,null,'#ffe3a5',2);end()
+ for(let s of [-1,1]){
+ start(s*170,0,.83)
+ c.scale(s,1);shape('M-12 -12Q34 -68 -12 -71Q-29 -51 -8 -50C12 -55 -9 -64 -5 -57M-8 -2Q26 -18 28 -48M-8 2Q26 18 28 48M-12 12Q34 68 -12 71Q-29 51 -8 50C12 55 -9 64 -5 57',null,rim,3)
+ shape('M2 0L32 -10 41 0 32 10Z',rim);end()
+ }
+ for(let i=0;i<=12;i++)for(let s of [-1,1]){
+ let x=(i-6)*30,y=s*(90+21*Math.exp(-x*x/2900))
+ dot(x,y,3.4,k>.1?'#fffbd2':'#db9c57')
+ if(k)glow(x,y,19,'#ffbb468e')}
+ c.textAlign='center';c.textBaseline='alphabetic'
+ let a=$('top').value.trim().normalize('NFC'),b=$('sub').value.trim().normalize('NFC')
+ for(let [v,y,size] of [[a,-13,88],[b,66,64]]){
+ if(upper)v=v.toLocaleUpperCase('tr-TR')
+ c.font='bold '+size+'px Georgia,serif';let w=c.measureText(v).width
+ start(0,y,Math.min(1,306/Math.max(1,w)))
+ c.fillStyle='#091c24';c.fillText(v,1,4)
+ c.shadowBlur=k*14;c.shadowColor='#ff984b';c.fillStyle=k>.24?'#fff6c2':'#ffdd96';c.fillText(v,0,0);end()
+ }
+ end()
+}
+function tea(t,n){
+ start(298,657,1.18)
+ oval(3,1,147,31,'#251b30aa')
+ oval(0,-9,118,27,'#fff3de','#2d2630',4)
+ oval(0,-11,106,22,'#bc4a3d')
+ oval(0,-11,96,18,'#edce99')
+ for(let k=0;k<28;k++){let a=k*PI/14;oval(cos(a)*103,-10+sin(a)*21,5,1.9,'#ffecbd')}
+ oval(0,-11,62,14,'#58252b')
+ let glass='M-57 -151Q-24 -100 -41 -64Q-58 -12 -34 -8Q0 1 34 -8Q58 -12 41 -64Q24 -100 57 -151Q0 -164 -57 -151Z'
+ shape(glass,'#fff3cd40','#fff2cc',4)
+ shape('M-45 -122Q-27 -88 -43 -50Q-51 -17 -29 -14Q0 -6 29 -14Q51 -17 43 -50Q27 -88 45 -122Z',grad(-122,111,'#611320','#460d14','#a6230b','#ff8a0c'))
+ oval(0,-122,45,8,'#c33611','#fe8525',2)
+ oval(0,-151,57,9,'#ffecd424','#ffefd3',3)
+ shape('M-43 -142Q-16 -96 -35 -44Q-37 -58 -32 -89T-43 -142M39 -113Q25 -91 39 -51L35 -74Z','#fffeebaa')
+ shape('M-44 -39Q-45 -16 -25 -16M33 -56L36 -40M-40 -138L-36 -127',null,'#fff6dc',4)
+ for(let j=0;j<3;j++){
+  let o=j*15-15,d='M'+o+' -152'
+  for(let k=1;k<32;k++)d+='L'+(o+sin(t*2+j+k*.2)*k*.65)+' '+(-152-k*3.15)
+  shape(d,null,grad(-249,99,'#fff9da00','#fff2dfaa','#fff7e469'),2+j)
+ }
+ end()
+}
+function cat(t){
+ start(1070,670)
+ let d='#271c2c',a='#ee9545',b='#a73c20',p='#ffe3aa'
+ shape('M-133 4Q-195 0 -240 -12C-280 -30 -326 -18 -323 -3Q-320 15 -271 12Q-180 48 -95 28',a,d,5)
+ for(let i=0;i<4;i++)shape('M'+(-287+i*31)+' '+(-19+i*5)+'q-10 15 2 34l14 4q-11 -21 -1 -34Z',b)
+ shape('M-164 -22Q-136 -108 -22 -94Q100 -111 124 -36Q148 26 62 23L-111 19Q-178 25 -164 -22Z',grad(-100,125,'#ffc878','#e97934','#913422'),d,5)
+ for(let i=0;i<5;i++)shape('M'+(-126+i*27)+' '+(-60-i*7)+'q-12 22 5 42l8 -34 9 -12Z',b)
+ oval(-36,6,53,18,p,d,4);oval(35,4,49,19,p,d,4)
+ start(4,-78+sin(3*t)*1.6,1,-.1)
+ shape('M-78 -7L-79 -85 -32 -53Q0 -61 33 -49L74 -83 77 -7Q101 57 3 72Q-105 66 -78 -7Z',a,d,5)
+ shape('M-67 -62L-64 -19 -42 -41Z M65 -62L64 -19 41 -41Z','#be4933')
+ shape('M-31 -51L-12 -17 -12 -53 0 -19 11 -54 14 -19 32 -49Q0 -64 -31 -51M-79 -4L-47 8 -79 10M77 -5L42 9 77 9',b)
+ shape('M-70 44Q-57 17 -3 6Q57 13 68 40Q6 97 -70 44',p)
+ for(let j of [-1,1]){
+ start(0,0);c.scale(j,1)
+ shape('M17 9Q35 23 49 6M0 31Q8 43 17 32',null,d,4)
+ shape('M40 29L102 21M37 35L95 44',null,'#ffecca',2)
+ end()}
+ shape('M-11 21Q0 15 10 21L0 32Z','#743036')
+ end();end()
+}
+function render(t){
+ c.lineCap=c.lineJoin='round';seed=347
+ let n=fade(t,2.25,10.35)
+ c.drawImage(sky,0,0)
+ let sy=195+206*fade(t,0,8.3)
+ start();c.beginPath();c.rect(0,0,1280,399);c.clip()
+ glow(872,sy,214,'#ffcd6790');dot(872,sy,60,'#fff4b2');end();c.drawImage(front,0,0)
+ c.globalAlpha=n;c.drawImage(night,0,0);c.globalAlpha=1
+ for(let j=0;j<1020;j++){
+ let y=420+rand()*196,x=rand()*1297
+ let l=rand()*(12+(y-418)*.23),a=sin(j*54+t*3.1)
+ let gold=Math.abs(x-870-n*70)<(y-380)*rand()*.85||j%8===0
+ box(x+8*a,y,l,1+rand()*2,gold?(a>0?'#ffda8eac':'#ffb45266'):(j%2?'#ecfaf331':'#13244366'))
+ }
+ ferry(t,n)
+ for(let j=0;j<7;j++){
+ let x=545+j*156-t*(32+j*2),y=135+67*sin(j*6.9+t*.5)
+ start(x,y,.5+.2*(j%4),-.08)
+ let h=-14+sin(t*3+j)*11
+ shape('M-29 '+h+'Q-6 -10 0 0Q10 -11 29 '+h,null,'#191b34',4)
+ end()
+ }
+ // Cast iron rail at the edge of the terrace.
+ for(let i=0;i<14;i++){let x=i*101;box(x,531,8,98,'#221c2e');dot(x+4,533,8,'#da9052')}
+ box(0,526,1280,12,'#211c2e');box(0,526,1280,3,'#ffce81')
+ box(0,589,1280,131,grad(589,135,'#6b3440','#b5623d','#572938'))
+ for(let i=0;i<119;i++){
+ let x=rand()*1260,y=594+rand()*127
+ box(x,y,rand()*182,1+rand()*2,i%3?'#3c172f62':'#fcaf614c')}
+ for(let j of [67,162,514,768,1153])shape('M'+j+' 589l'+((j-640)*.12)+' 141',null,'#2c1933',4)
+ box(0,0,53,591,'#291f2d');box(42,0,6,590,'#ab6041')
+ for(let x of [112,372]){
+ box(x-5,0,10,116,'#261928')
+ for(let i=0;i<9;i++)oval(x,14*i,6,10,null,'#c28241',2)}
+ // Striped cloth valance and festoon lighting.
+ for(let j=0;j<9;j++){
+ let x=j*65
+ shape('M'+x+' 0v44q32 40 65 0V0Z',j%2?'#f7cd8b':'#b33328','#542334',3)
+ box(x,33,65,5,'#87293557')}
+ shape('M580 -4Q906 110 1284 6',null,'#20192a',4)
+ for(let i=0;i<10;i++){
+ let u=i/10,x=580+652*u+52*u*u,y=-4+228*u-218*u*u
+ box(x-4,y,9,15,'#251a2c');dot(x,y+18,7,'#ffe5ae')
+ if(n>.1){glow(x,y+18,37,'#ffab3980');dot(x,y+18,5,'#fffdda')}}
+ sign(t,n)
+ // A sesame ring on its saucer.
+ start(591,649,1,.01)
+ oval(0,0,158,37,'#371730')
+ oval(0,-8,150,33,'#e2bc8a','#f8d8af',4)
+ oval(0,-9,137,27,'#5a3944')
+ for(let i=0;i<45;i++){
+ let a=i/45*2*PI;start(100*cos(a),-28+24*sin(a),1,a*.16)
+ oval(0,0,31,21,grad(-21,42,'#ffca62','#c76520','#7e2b15'),'#a7431b',1)
+ for(let j=0;j<13;j++)oval(rand()*40-20,rand()*16-12,2.7,1.25,'#ffe39a')
+ end()}
+ end()
+ for(let i=0;i<165;i++){let a=rand()*2*PI,r=rand()*42-21
+ start(591+(98+r)*cos(a),619+(24+r*.53)*sin(a)+rand()*9,1,rand()*3)
+ oval(0,0,2.9,1.15,'#ffdc93');end()}
+ cat(t);tea(t,n)
+ c.globalAlpha=.19*n;box(0,553,1280,167,'#140f39');c.globalAlpha=1
+ glow(260,527,262,'#ff862c2a')
+ for(let i=0;i<53;i++){
+ let x=502+(i*287)%767,y=430+(i*117)%91
+ c.globalAlpha=n*(.6+.4*sin(t*3+i*.9))
+ box(x,y,5+8*sin(i),1.8,'#fff7bc');glow(x,y,10,'#ffb94179')
+ }
+ c.globalAlpha=1;c.drawImage(texture,0,0)
+}
+let running=false,at=0,base=0,job
+function seek(t){at=t;render(t);$('time').value=t;$('read').textContent=t.toFixed(1)+' / 12 s'}
+function pause(){running=false;cancelAnimationFrame(job);$('play').textContent=at>=12?'Replay':'Play'}
+function tick(now){seek(Math.min(12,Math.max(0,(now-base)/1000)));if(at===12)pause();else job=requestAnimationFrame(tick)}
+function play(){running=true;base=performance.now()-(at===12?0:1000*at);$('play').textContent='Pause';job=requestAnimationFrame(tick)}
+$('play').onclick=()=>running?pause():play()
+$('time').oninput=e=>{seek(+e.target.value);pause()}
+for(let [id,t] of [['first',.28],['last',11.72]])$(id).onclick=()=>{seek(t);pause()}
+for(let id of ['top','sub'])$(id).oninput=()=>{pause();render(at)}
+function setCase(b){upper=b;$('case').setAttribute('aria-pressed',b);render(at)}
+$('case').onclick=()=>setCase(!upper)
+$('reset').onclick=()=>{$('top').value='Kıyı';$('sub').value='Çay Evi';setCase(false)}
+$('save').onclick=()=>{pause();let a=document.createElement('a');a.download='last-ferry-'+at.toFixed(2)+'.png';a.href=canvas.toDataURL();a.click()}
+seek(0);if(matchMedia('(prefers-reduced-motion: reduce)').matches)pause();else play()
+</script></html>
